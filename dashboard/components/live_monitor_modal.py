@@ -1,23 +1,18 @@
 import streamlit as st
 import time
+from src.rppg_pipeline import HAS_CV2
 
 @st.dialog("Live Monitor", width="large")
 def render_live_monitor_modal(patient):
-    """Popup modal: OpenCV frame on left, stacked vitals on right, live HR graph below.
-    
-    The rPPG pipeline (OpenCV) is already running in app.py's background thread
-    and is the sole owner of the camera device. We just read its latest_frame
-    and feature_vector here — no second camera open attempt.
-    """
+    """Popup modal: OpenCV frame on left, stacked vitals on right, live HR graph below."""
 
     st.markdown(f"### 🔴 Live Monitoring — {patient['name']} ({patient['id']})")
     st.caption(f"Age: {int(patient['age'])} | Sex: {patient['sex']} | Complaint: {patient['complaint']}")
     st.divider()
 
     rppg = st.session_state.rppg
-    is_demo = getattr(rppg, 'is_demo', True)
+    is_demo = getattr(rppg, 'is_demo', True) or not HAS_CV2
 
-    # CSS to force remove any Streamlit "stale" dimming effects globally just in case
     st.markdown("""
         <style>
             [data-testid="stImage"] { opacity: 1 !important; filter: none !important; }
@@ -27,9 +22,7 @@ def render_live_monitor_modal(patient):
 
     video_col, vitals_col = st.columns([3, 2])
 
-    from streamlit_webrtc import webrtc_streamer, WebRtcMode
-
-    if is_demo:
+    if is_demo or not HAS_CV2:
         with video_col:
             st.markdown(
                 """
@@ -41,14 +34,13 @@ def render_live_monitor_modal(patient):
                     <div style='font-size:3rem'>📷</div>
                     <p style='color:#14b8a6;font-size:1.1rem;font-weight:600;margin:8px 0 4px'>Demo Mode Active</p>
                     <p style='color:#666;font-size:0.85rem;margin:0'>Vitals simulated by Stochastic Engine</p>
-                    <p style='color:#444;font-size:0.75rem;margin-top:12px'>
-                        Turn off Demo Mode in sidebar to use live camera</p>
                 </div>""",
                 unsafe_allow_html=True,
             )
         features = rppg.get_feature_vector()
         processor = rppg
     else:
+        from streamlit_webrtc import webrtc_streamer, WebRtcMode
         with video_col:
             ctx = webrtc_streamer(
                 key=f"live_monitor_{patient['id']}",

@@ -12,7 +12,7 @@ from dashboard.components.hr_trend_chart import render_hr_trend
 from dashboard.components.patient_queue import render_patient_queue
 
 import time
-from src.rppg_pipeline import RPPGVideoProcessor, SimulatedRPPG
+from src.rppg_pipeline import RPPGVideoProcessor, SimulatedRPPG, HAS_CV2
 from src.integration import TriagePredictor
 
 # Set page config
@@ -29,13 +29,11 @@ def load_css():
         with open(css_path) as f:
             st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
     
-    # Use components.html to inject JS that actually runs (st.markdown strips <script> tags)
     import streamlit.components.v1 as components
     components.html("""
     <script>
     function fixSidebarArrow() {
         var doc = window.parent.document;
-        // Find all buttons that could be the sidebar toggle
         doc.querySelectorAll('button[kind="header"], [data-testid="collapsedControl"], [data-testid="stSidebarCollapseButton"]').forEach(function(el) {
             el.style.setProperty('visibility', 'visible', 'important');
             el.style.setProperty('display', 'flex', 'important');
@@ -91,17 +89,21 @@ def main():
     page = st.sidebar.radio("Go to:", ["Patient Queue", "Model Insights"])
     
     st.sidebar.markdown("---")
-    demo_mode = st.sidebar.toggle("Demo Mode (Simulated Data)", value=False)
+    
+    if HAS_CV2:
+        demo_mode = st.sidebar.toggle("Demo Mode (Simulated Data)", value=False)
+    else:
+        st.sidebar.info("ℹ️ Running in Cloud Mode (Simulated Vitals). Live WebRTC camera active when OpenCV drivers are loaded.")
+        demo_mode = True
     
     if st.session_state.rppg is None or getattr(st.session_state.rppg, 'is_demo', not demo_mode) != demo_mode:
-        if demo_mode:
+        if demo_mode or not HAS_CV2:
             st.session_state.rppg = SimulatedRPPG()
             st.session_state.rppg.is_demo = True
         else:
             st.session_state.rppg = RPPGVideoProcessor()
             st.session_state.rppg.is_demo = False
 
-    # Live Monitor page removed; monitoring now handled via modal from patient queue
     if page == "Patient Queue":
         render_patient_queue()
         
