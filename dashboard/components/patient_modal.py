@@ -7,6 +7,7 @@ import time
 def render_patient_modal(patient=None):
     is_edit = patient is not None
     
+    # Initialize session state for auto-fillable fields
     prefix = "edit_" if is_edit else "add_"
     
     if f"{prefix}hr" not in st.session_state:
@@ -14,24 +15,68 @@ def render_patient_modal(patient=None):
         st.session_state[f"{prefix}sbp"] = float(patient["vitals"]["SBP"]) if is_edit else 120.0
         st.session_state[f"{prefix}dbp"] = float(patient["vitals"]["DBP"]) if is_edit else 80.0
     
+    if "show_camera" not in st.session_state:
+        st.session_state.show_camera = False
+        
     name = st.text_input("Patient Name", value=patient["name"] if is_edit else "", placeholder="e.g. John Doe")
 
     
     st.markdown("---")
     st.markdown("**Vitals**")
-    st.info("You can input vitals manually, or use the camera simulation to auto-fill.")
+    st.info("You can input vitals manually, or use the camera to extract them live.")
     
-    if st.button("📸 Auto-Fill Vitals (Simulated)", use_container_width=True):
+    if st.button("📸 Auto-Fill Vitals via Live Camera", use_container_width=True):
         if not name.strip():
             st.warning("⚠️ Please fill the Patient Name first before scanning vitals.")
         else:
-            with st.spinner("Simulating rPPG face scan..."):
+            st.session_state.show_camera = not st.session_state.show_camera
+            st.rerun()
+            
+    if st.session_state.show_camera:
+        from streamlit_webrtc import webrtc_streamer, WebRtcMode
+        rppg = st.session_state.rppg
+        is_demo = getattr(rppg, 'is_demo', True)
+
+        if is_demo:
+            with st.spinner("Demo Mode Active. Simulating scan..."):
                 time.sleep(2)
                 st.session_state[f"{prefix}hr"] = 78.5
                 st.session_state[f"{prefix}sbp"] = 120.0
                 st.session_state[f"{prefix}dbp"] = 80.0
+                st.session_state.show_camera = False
                 st.toast("✅ Vitals simulated and filled!", icon="✅")
                 st.rerun()
+        else:
+            st.markdown("##### 📷 Live Face Scan")
+            ctx = webrtc_streamer(
+                key="autofill_camera",
+                mode=WebRtcMode.SENDRECV,
+                video_processor_factory=rppg.__class__,
+                media_stream_constraints={"video": True, "audio": False},
+                async_processing=True,
+            )
+            processor = ctx.video_processor
+            if processor:
+                features = processor.get_feature_vector()
+                hr = features.get("hr_bpm")
+                if hr:
+                    col1, col2 = st.columns([1, 1])
+                    with col1:
+                        st.metric("Detected HR", f"{hr:.1f} BPM")
+                    with col2:
+                        if st.button("Save & Close Camera", type="primary", use_container_width=True):
+                            st.session_state[f"{prefix}hr"] = float(hr)
+                            st.session_state[f"{prefix}sbp"] = float(features['sbp_estimated'])
+                            st.session_state[f"{prefix}dbp"] = float(features['dbp_estimated'])
+                            st.session_state.show_camera = False
+                            st.toast("✅ Vitals captured successfully!", icon="✅")
+                            st.rerun()
+                else:
+                    st.info("Initializing sensors... Please hold still and look at the camera.")
+            
+            # Auto-rerun to poll the processor
+            time.sleep(1)
+            st.rerun()
     
     # Vitals Inputs (Auto-fillable)
     col1, col2 = st.columns(2)
@@ -92,10 +137,12 @@ def render_patient_modal(patient=None):
         }
         
         if is_edit:
+            # Remove old record
             st.session_state.patients = [p for p in st.session_state.patients if p["id"] != patient_id]
         
         st.session_state.patients.append(new_record)
         
+        # Cleanup state
         for k in [f"{prefix}hr", f"{prefix}sbp", f"{prefix}dbp"]:
             if k in st.session_state:
                 del st.session_state[k]

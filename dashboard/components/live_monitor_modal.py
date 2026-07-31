@@ -1,15 +1,23 @@
 import streamlit as st
+import time
 
 @st.dialog("Live Monitor", width="large")
 def render_live_monitor_modal(patient):
-    """Cloud version: Demo mode only — simulated vitals with live HR graph."""
+    """Popup modal: OpenCV frame on left, stacked vitals on right, live HR graph below.
+    
+    The rPPG pipeline (OpenCV) is already running in app.py's background thread
+    and is the sole owner of the camera device. We just read its latest_frame
+    and feature_vector here — no second camera open attempt.
+    """
 
     st.markdown(f"### 🔴 Live Monitoring — {patient['name']} ({patient['id']})")
     st.caption(f"Age: {int(patient['age'])} | Sex: {patient['sex']} | Complaint: {patient['complaint']}")
     st.divider()
 
     rppg = st.session_state.rppg
+    is_demo = getattr(rppg, 'is_demo', True)
 
+    # CSS to force remove any Streamlit "stale" dimming effects globally just in case
     st.markdown("""
         <style>
             [data-testid="stImage"] { opacity: 1 !important; filter: none !important; }
@@ -19,26 +27,42 @@ def render_live_monitor_modal(patient):
 
     video_col, vitals_col = st.columns([3, 2])
 
-    import time
+    from streamlit_webrtc import webrtc_streamer, WebRtcMode
 
-    with video_col:
-        st.markdown(
-            """
-            <div style="
-                background:linear-gradient(135deg,#0d1117 0%,#1a2332 50%,#0d1117 100%);
-                border:1px solid #14b8a6; border-radius:12px; height:300px;
-                display:flex; flex-direction:column; align-items:center;
-                justify-content:center; box-shadow:0 0 20px rgba(20,184,166,0.2);">
-                <div style='font-size:3rem'>📷</div>
-                <p style='color:#14b8a6;font-size:1.1rem;font-weight:600;margin:8px 0 4px'>Cloud Demo Mode</p>
-                <p style='color:#666;font-size:0.85rem;margin:0'>Vitals simulated by Stochastic Engine</p>
-                <p style='color:#444;font-size:0.75rem;margin-top:12px'>
-                    Run locally for live camera rPPG scanning</p>
-            </div>""",
-            unsafe_allow_html=True,
-        )
+    if is_demo:
+        with video_col:
+            st.markdown(
+                """
+                <div style="
+                    background:linear-gradient(135deg,#0d1117 0%,#1a2332 50%,#0d1117 100%);
+                    border:1px solid #14b8a6; border-radius:12px; height:300px;
+                    display:flex; flex-direction:column; align-items:center;
+                    justify-content:center; box-shadow:0 0 20px rgba(20,184,166,0.2);">
+                    <div style='font-size:3rem'>📷</div>
+                    <p style='color:#14b8a6;font-size:1.1rem;font-weight:600;margin:8px 0 4px'>Demo Mode Active</p>
+                    <p style='color:#666;font-size:0.85rem;margin:0'>Vitals simulated by Stochastic Engine</p>
+                    <p style='color:#444;font-size:0.75rem;margin-top:12px'>
+                        Turn off Demo Mode in sidebar to use live camera</p>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+        features = rppg.get_feature_vector()
+        processor = rppg
+    else:
+        with video_col:
+            ctx = webrtc_streamer(
+                key=f"live_monitor_{patient['id']}",
+                mode=WebRtcMode.SENDRECV,
+                video_processor_factory=rppg.__class__,
+                media_stream_constraints={"video": True, "audio": False},
+                async_processing=True,
+            )
+        processor = ctx.video_processor if ctx and ctx.video_processor else None
+        if processor:
+            features = processor.get_feature_vector()
+        else:
+            features = {}
 
-    features = rppg.get_feature_vector()
     hr  = features.get("hr_bpm")
     sbp = features.get("sbp_estimated", patient["vitals"]["SBP"])
     dbp = features.get("dbp_estimated", patient["vitals"]["DBP"])
@@ -86,7 +110,7 @@ def render_live_monitor_modal(patient):
     
     st.markdown("#### Heart Rate Trend")
     import plotly.graph_objects as go
-    hr_data = list(rppg.hr_history) if hasattr(rppg, 'hr_history') and len(rppg.hr_history) > 1 else [75]
+    hr_data = list(processor.hr_history) if processor and hasattr(processor, 'hr_history') and len(processor.hr_history) > 1 else [75]
     x = list(range(len(hr_data)))
     fig = go.Figure()
     fig.add_trace(go.Scatter(

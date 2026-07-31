@@ -12,7 +12,7 @@ from dashboard.components.hr_trend_chart import render_hr_trend
 from dashboard.components.patient_queue import render_patient_queue
 
 import time
-from src.rppg_pipeline import SimulatedRPPG
+from src.rppg_pipeline import RPPGVideoProcessor, SimulatedRPPG
 from src.integration import TriagePredictor
 
 # Set page config
@@ -29,11 +29,13 @@ def load_css():
         with open(css_path) as f:
             st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
     
+    # Use components.html to inject JS that actually runs (st.markdown strips <script> tags)
     import streamlit.components.v1 as components
     components.html("""
     <script>
     function fixSidebarArrow() {
         var doc = window.parent.document;
+        // Find all buttons that could be the sidebar toggle
         doc.querySelectorAll('button[kind="header"], [data-testid="collapsedControl"], [data-testid="stSidebarCollapseButton"]').forEach(function(el) {
             el.style.setProperty('visibility', 'visible', 'important');
             el.style.setProperty('display', 'flex', 'important');
@@ -89,18 +91,17 @@ def main():
     page = st.sidebar.radio("Go to:", ["Patient Queue", "Model Insights"])
     
     st.sidebar.markdown("---")
-    st.sidebar.markdown("""
-        <div style="padding: 12px; border-radius: 8px; background: rgba(20,184,166,0.1); border: 1px solid rgba(20,184,166,0.3); margin-top: 8px;">
-            <div style="color: #14b8a6; font-weight: 600; font-size: 0.9rem;">☁️ Cloud Demo Mode</div>
-            <div style="color: #71717a; font-size: 0.8rem; margin-top: 4px;">Vitals are simulated. Run locally for live camera rPPG.</div>
-        </div>
-    """, unsafe_allow_html=True)
+    demo_mode = st.sidebar.toggle("Demo Mode (Simulated Data)", value=False)
     
-    # Always use SimulatedRPPG on cloud
-    if st.session_state.rppg is None:
-        st.session_state.rppg = SimulatedRPPG()
-        st.session_state.rppg.is_demo = True
+    if st.session_state.rppg is None or getattr(st.session_state.rppg, 'is_demo', not demo_mode) != demo_mode:
+        if demo_mode:
+            st.session_state.rppg = SimulatedRPPG()
+            st.session_state.rppg.is_demo = True
+        else:
+            st.session_state.rppg = RPPGVideoProcessor()
+            st.session_state.rppg.is_demo = False
 
+    # Live Monitor page removed; monitoring now handled via modal from patient queue
     if page == "Patient Queue":
         render_patient_queue()
         
