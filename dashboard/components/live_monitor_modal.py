@@ -123,5 +123,4 @@ def render_live_monitor_modal(patient):
     )
     st.plotly_chart(fig, use_container_width=True)
 
-    time.sleep(1)
-    st.rerun()
+

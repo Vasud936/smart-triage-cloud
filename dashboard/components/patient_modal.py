@@ -74,9 +74,7 @@ def render_patient_modal(patient=None):
                 else:
                     st.info("Initializing sensors... Please hold still and look at the camera.")
             
-            # Auto-rerun to poll the processor
-            time.sleep(1)
-            st.rerun()
+
     
     # Vitals Inputs (Auto-fillable)
     col1, col2 = st.columns(2)
